@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Fix the Create a collection title-bar close button so it dismisses the window and re-enables the main app.
+
 ## 0.2.5
 
 - Replace the sample collection preview with a working builder using the loaded profile's per-difficulty metadata and public play counts.

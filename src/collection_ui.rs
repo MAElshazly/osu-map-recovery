@@ -770,7 +770,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
             }
             0
         }
-        _ => DefWindowProcW(hwnd, msg, w, l),
+        _ => {
+            // Default handling can synchronously send WM_CLOSE back to this window.
+            drop(p);
+            DefWindowProcW(hwnd, msg, w, l)
+        }
     }
 }
 
@@ -845,4 +849,47 @@ pub unsafe fn translate(msg: &MSG) -> bool {
     !hwnd.is_null()
         && (msg.hwnd == hwnd || IsChild(hwnd, msg.hwnd) != 0)
         && IsDialogMessageW(hwnd, msg) != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_close_dismisses_collection_and_enables_owner() {
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+                dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_LISTVIEW_CLASSES,
+            });
+            let owner = CreateWindowExW(
+                0,
+                wide("STATIC").as_ptr(),
+                wide("").as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                880,
+                840,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            );
+            assert!(!owner.is_null());
+            let output = tempfile::tempdir().unwrap();
+            show(owner, vec![], "Test profile".into(), output.path().into());
+            let builder = WINDOW.with(Cell::get);
+            assert!(!builder.is_null());
+            assert_eq!(IsWindowEnabled(owner), 0);
+
+            SendMessageW(builder, WM_SYSCOMMAND, SC_CLOSE as WPARAM, 0);
+            let builder_closed = IsWindow(builder) == 0;
+            let owner_enabled = IsWindowEnabled(owner) != 0;
+            DestroyWindow(owner);
+
+            assert!(builder_closed, "the title-bar close command was ignored");
+            assert!(owner_enabled, "the main window stayed disabled");
+        }
+    }
 }
